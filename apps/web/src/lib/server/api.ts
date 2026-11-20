@@ -267,3 +267,29 @@ export async function getProgress(cookie: string, bookId: string): Promise<strin
     return null;
   }
 }
+
+/**
+ * Position AND last-touched stamp, for the book-detail progress strip.
+ *
+ * Separate from getProgress rather than a widening of it: the reader route's
+ * loader consumes getProgress' `string | null` return, and widening a shared
+ * return type with live call sites is the mistake C.2 made with `Library`.
+ *
+ * Always resolves to the object, never to null, so the page branches on one
+ * "no progress" shape instead of two. A failed fetch is therefore
+ * indistinguishable from an unread book — deliberate, and deferred with the rest
+ * of the api.ts error-swallow family.
+ */
+export async function getReadingProgress(
+  cookie: string,
+  bookId: string
+): Promise<{ position: string | null; updated_at: string | null }> {
+  try {
+    const res = await fetch(`${API_URL}/api/books/${bookId}/progress`, { headers: { cookie } });
+    if (!res.ok) return { position: null, updated_at: null };
+    const body = await res.json();
+    return { position: body.position ?? null, updated_at: body.updated_at ?? null };
+  } catch {
+    return { position: null, updated_at: null };
+  }
+}

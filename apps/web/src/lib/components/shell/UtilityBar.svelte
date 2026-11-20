@@ -52,6 +52,16 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+		/* Confine the give to the VARIABLE segment. With the default flex-shrink: 1
+		   on all three, an overflowing bar compresses them proportionally and reads
+		   "Cuatro Lib… · Librar… · The Complete Annot…" — every crumb damaged to
+		   save one. The fixed leading segments hold their width; only the last,
+		   which carries user-supplied text from C.3 on, ellipsizes. */
+		flex-shrink: 0;
+	}
+
+	.utility-left .crumb:last-child {
+		flex-shrink: 1;
 	}
 
 	.utility-left .sep {

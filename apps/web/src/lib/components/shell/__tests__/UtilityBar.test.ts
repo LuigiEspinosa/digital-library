@@ -151,4 +151,18 @@ describe('UtilityBar divider source guard', () => {
 	test('the session strip refuses to shrink', () => {
 		expect(src).toMatch(/\.utility-right\s*\{[^}]*flex-shrink:\s*0/);
 	});
+
+	// C.4 is the trip-wire named by the C.3 review: its breadcrumb carries a real
+	// book title ON TOP of a library name, so an overflowing bar had two variable
+	// segments and the default flex-shrink: 1 compressed all THREE proportionally
+	// ("Cuatro Lib… · Librar… · The Complete Annot…"). jsdom paints no ellipsis and
+	// computes no scoped style, so both rules are pinned on the source — without
+	// this, a revert leaves the whole suite green (the C.1 Input.svelte trap).
+	test('only the last crumb gives way; the fixed segments hold their width', () => {
+		const crumbRule = src.match(/\.utility-left\s+\.crumb\s*\{([^}]*)\}/)?.[1];
+		expect(crumbRule).toBeTruthy();
+		expect(crumbRule).toMatch(/flex-shrink:\s*0/);
+
+		expect(src).toMatch(/\.utility-left\s+\.crumb:last-child\s*\{[^}]*flex-shrink:\s*1/);
+	});
 });

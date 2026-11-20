@@ -145,43 +145,91 @@ export function relative(
  */
 const PAGE_BASED_FORMATS = new Set<string>(['pdf', 'cbz', 'cbr', 'images']);
 
+type ProgressInput = Pick<Book, 'format' | 'page_count'> & {
+  progress_position: string | null;
+};
+
 /**
- * The tile's reading indicator, degraded per format because the data behind it is
- * uneven: books.page_count is populated for PDF only until Epic 04 D.1 lands comic
- * page counts, at which point comics start reading `Reading · NN%` for free.
+ * `unread` and `reading` carry no number at all — `reading` is the degraded arm
+ * for an EPUB CFI, a comic with no page_count, or an unparseable position.
+ */
+type ProgressState =
+  | { kind: 'unread' }
+  | { kind: 'reading' }
+  | { kind: 'finished' }
+  | { kind: 'percent'; pct: number };
+
+/**
+ * The single source both progressLabel and progressPercent read, so the printed
+ * label and the width of the rail beside it can never disagree (Epic 03 C.4 AC3).
  *
  * Parsed strictly here rather than through pdfUtils' parseStoredPage, which
  * defaults to 1 and therefore cannot tell an unparseable position (a CFI) from
  * page one — the distinction this whole function turns on.
  */
-export function progressLabel(
-  book: Pick<Book, 'format' | 'page_count'> & { progress_position: string | null }
-): string {
+function progressState(book: ProgressInput): ProgressState {
   const position = book.progress_position?.trim() ?? '';
-  if (!position) return 'Unread';
+  if (!position) return { kind: 'unread' };
 
   const pageCount = book.page_count;
   const countable =
     typeof pageCount === 'number' && Number.isFinite(pageCount) && pageCount > 0;
 
   if (!PAGE_BASED_FORMATS.has(book.format) || !countable || !/^\d+$/.test(position)) {
-    return 'Reading';
+    return { kind: 'reading' };
   }
 
   // Pages are 1-based, so a stored '0' (or '000') is degenerate, not page zero.
   // Without this it reaches the pct <= 0 clamp below and claims `Reading · 1%`.
   const parsed = Number(position);
-  if (parsed < 1) return 'Reading';
+  if (parsed < 1) return { kind: 'reading' };
 
   const page = Math.min(parsed, pageCount);
-  if (page >= pageCount) return 'Finished';
+  if (page >= pageCount) return { kind: 'finished' };
 
   // Page 1 of 288 rounds to 0% and page 287 of 288 rounds to 100% — both
   // contradict the word beside them, so the ends are clamped rather than shown.
   const pct = Math.round((page / pageCount) * 100);
-  if (pct <= 0) return 'Reading · 1%';
-  if (pct >= 100) return 'Reading · 99%';
-  return `Reading · ${pct}%`;
+  if (pct <= 0) return { kind: 'percent', pct: 1 };
+  if (pct >= 100) return { kind: 'percent', pct: 99 };
+  return { kind: 'percent', pct };
+}
+
+/**
+ * The tile's reading indicator, degraded per format because the data behind it is
+ * uneven: books.page_count is populated for PDF only until Epic 04 D.1 lands comic
+ * page counts, at which point comics start reading `Reading · NN%` for free.
+ */
+export function progressLabel(book: ProgressInput): string {
+  const state = progressState(book);
+  switch (state.kind) {
+    case 'unread':
+      return 'Unread';
+    case 'reading':
+      return 'Reading';
+    case 'finished':
+      return 'Finished';
+    default:
+      return `Reading · ${state.pct}%`;
+  }
+}
+
+/**
+ * The number behind the book-detail progress rail, or null when no percentage is
+ * derivable. null means "render no rail at all", never a zero-width one — an
+ * unfillable rail reads as a book barely started.
+ */
+export function progressPercent(book: ProgressInput): number | null {
+  const state = progressState(book);
+  switch (state.kind) {
+    case 'unread':
+    case 'reading':
+      return null;
+    case 'finished':
+      return 100;
+    default:
+      return state.pct;
+  }
 }
 
 /**
@@ -210,4 +258,23 @@ export function publicationYear(published_at?: string): string | null {
   const match = /^\s*(\d{4})(?!\d)/.exec(published_at ?? '');
   // '0000' is a null-date sentinel in several metadata sources, not a year.
   return match && match[1] !== '0000' ? match[1] : null;
+}
+
+/**
+ * The metadata list's FILE SIZE value, or null when there is nothing worth
+ * printing — the caller omits the row rather than rendering `NaN KB`. Zero is
+ * null too: a zero-byte book is a broken import, not a fact.
+ *
+ * Binary divisors with decimal suffixes are preserved deliberately from the route
+ * helper this replaces; correcting them to KiB/MiB would silently re-label every
+ * book on the shelf.
+ */
+export function fileSizeLabel(bytes?: number | null): string | null {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) return null;
+
+  if (bytes < 1024 ** 2) return `${Math.round(bytes / 1024)} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  // The GB tier is new: the shipped helper had no third branch and printed
+  // `3072.0 MB` for a 3 GiB file.
+  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 }

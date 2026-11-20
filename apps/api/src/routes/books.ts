@@ -186,8 +186,13 @@ export const bookRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.code(403).send({ statusCode: 403, error: 'Forbidden', message: 'Access denied.' });
     }
 
-    const position = repo.getProgress(request.user!.id, id);
-    return reply.send({ position });
+    // Additive on the wire: `position` keeps its exact shape and semantics so the
+    // reader route's loader and api.ts's getProgress stay untouched.
+    const progress = repo.getProgressDetail(request.user!.id, id);
+    return reply.send({
+      position: progress?.position ?? null,
+      updated_at: progress?.updated_at ?? null,
+    });
   });
 
   // Upsert reading progress for the current user

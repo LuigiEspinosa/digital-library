@@ -7,6 +7,8 @@ import {
   vibeTag,
   relative,
   progressLabel,
+  progressPercent,
+  fileSizeLabel,
   formatLabel,
   publicationYear
 } from '../editorial-format';
@@ -367,6 +369,146 @@ describe('publicationYear', () => {
   test('the 0000 null-date sentinel is not a year', () => {
     expect(publicationYear('0000')).toBeNull();
     expect(publicationYear('0000-01-01')).toBeNull();
+  });
+});
+
+// ---- Epic 03 C.4 ----
+
+type ProgressFixture = {
+  format: BookFormat;
+  page_count?: number;
+  progress_position: string | null;
+};
+
+describe('progressPercent', () => {
+  // null means "render no rail at all", never a zero-width rail — an unfillable
+  // rail reads as a book barely started rather than as one with no position.
+  test('an unread book has no percentage', () => {
+    expect(progressPercent({ format: 'pdf', page_count: 288, progress_position: null })).toBeNull();
+    expect(progressPercent({ format: 'pdf', page_count: 288, progress_position: '  ' })).toBeNull();
+  });
+
+  // A CFI carries no fraction of the whole, so no percentage exists to render.
+  test('an EPUB CFI has no percentage', () => {
+    expect(
+      progressPercent({ format: 'epub', progress_position: 'epubcfi(/6/14!/4/2)' })
+    ).toBeNull();
+  });
+
+  test('a comic with no page count has no percentage', () => {
+    expect(progressPercent({ format: 'cbz', progress_position: '12' })).toBeNull();
+    expect(progressPercent({ format: 'cbz', page_count: 0, progress_position: '12' })).toBeNull();
+  });
+
+  test('an unparseable position has no percentage', () => {
+    expect(
+      progressPercent({ format: 'pdf', page_count: 288, progress_position: 'page 12' })
+    ).toBeNull();
+    expect(progressPercent({ format: 'pdf', page_count: 288, progress_position: '0' })).toBeNull();
+  });
+
+  test('a mid-book page yields its rounded percentage', () => {
+    expect(progressPercent({ format: 'pdf', page_count: 288, progress_position: '121' })).toBe(42);
+  });
+
+  test('the last page and any over-run read as complete', () => {
+    expect(progressPercent({ format: 'pdf', page_count: 288, progress_position: '288' })).toBe(100);
+    expect(progressPercent({ format: 'pdf', page_count: 288, progress_position: '999' })).toBe(100);
+  });
+
+  // The ends are clamped for the same reason the label clamps them: 0% and 100%
+  // both contradict the word printed beside the rail.
+  test('the first and last readable pages are clamped to 1 and 99', () => {
+    expect(progressPercent({ format: 'pdf', page_count: 288, progress_position: '1' })).toBe(1);
+    expect(progressPercent({ format: 'pdf', page_count: 288, progress_position: '287' })).toBe(99);
+  });
+});
+
+// The bar and the label are read off one shared internal precisely so they cannot
+// drift. This is the assertion that pins it: any future edit that computes the
+// percentage separately from the label turns this red.
+describe('progressLabel / progressPercent consistency', () => {
+  const fixtures: ProgressFixture[] = [
+    { format: 'pdf', page_count: 288, progress_position: null },
+    { format: 'pdf', page_count: 288, progress_position: '' },
+    { format: 'epub', progress_position: 'epubcfi(/6/14!/4/2)' },
+    { format: 'epub', page_count: 320, progress_position: 'epubcfi(/6/14!/4/2)' },
+    { format: 'cbz', progress_position: '12' },
+    { format: 'cbr', page_count: 48, progress_position: '24' },
+    { format: 'pdf', page_count: 288, progress_position: 'page 12' },
+    { format: 'pdf', page_count: 288, progress_position: '0' },
+    { format: 'pdf', page_count: 288, progress_position: '1' },
+    { format: 'pdf', page_count: 288, progress_position: '121' },
+    { format: 'pdf', page_count: 288, progress_position: '287' },
+    { format: 'pdf', page_count: 288, progress_position: '288' },
+    { format: 'pdf', page_count: 288, progress_position: '999' },
+    { format: 'images', page_count: 3, progress_position: '2' }
+  ];
+
+  test('the number the label prints is exactly the number the bar fills to', () => {
+    for (const fixture of fixtures) {
+      const label = progressLabel(fixture);
+      const pct = progressPercent(fixture);
+      const printed = /^Reading · (\d+)%$/.exec(label);
+
+      if (printed) {
+        expect(pct).toBe(Number(printed[1]));
+      } else if (label === 'Finished') {
+        expect(pct).toBe(100);
+      } else {
+        // 'Unread' and the bare 'Reading' both mean no rail.
+        expect(['Unread', 'Reading']).toContain(label);
+        expect(pct).toBeNull();
+      }
+    }
+  });
+
+  // Guard the guard: a fixture table that stopped reaching the interesting arms
+  // would let the consistency check pass without exercising anything.
+  test('the fixture table reaches every arm', () => {
+    const labels = new Set(fixtures.map((f) => progressLabel(f)));
+    expect(labels).toContain('Unread');
+    expect(labels).toContain('Reading');
+    expect(labels).toContain('Finished');
+    expect([...labels].some((l) => /^Reading · \d+%$/.test(l))).toBe(true);
+  });
+});
+
+describe('fileSizeLabel', () => {
+  // The caller omits the whole row rather than printing `NaN KB`.
+  test('nothing printable returns null', () => {
+    expect(fileSizeLabel(undefined)).toBeNull();
+    expect(fileSizeLabel(null)).toBeNull();
+    expect(fileSizeLabel(NaN)).toBeNull();
+    expect(fileSizeLabel(Infinity)).toBeNull();
+    expect(fileSizeLabel(-1)).toBeNull();
+  });
+
+  // A zero-byte book is a broken import, not a fact worth stating.
+  test('zero bytes is not a size', () => {
+    expect(fileSizeLabel(0)).toBeNull();
+  });
+
+  test('sub-megabyte sizes read in whole kilobytes', () => {
+    expect(fileSizeLabel(500 * 1024)).toBe('500 KB');
+    expect(fileSizeLabel(1024)).toBe('1 KB');
+  });
+
+  test('megabyte sizes carry one decimal', () => {
+    expect(fileSizeLabel(Math.round(1.8 * 1024 ** 2))).toBe('1.8 MB');
+  });
+
+  // The exact boundary: 1024*1024 belongs to MB, not to a `1024 KB` reading.
+  test('the KB/MB boundary tips at exactly one mebibyte', () => {
+    expect(fileSizeLabel(1024 ** 2 - 1)).toBe('1024 KB');
+    expect(fileSizeLabel(1024 ** 2)).toBe('1.0 MB');
+  });
+
+  // The shipped helper had no GB branch and printed `3072.0 MB` for this input.
+  test('gigabyte sizes get their own tier', () => {
+    expect(fileSizeLabel(3 * 1024 ** 3)).toBe('3.0 GB');
+    expect(fileSizeLabel(1024 ** 3)).toBe('1.0 GB');
+    expect(fileSizeLabel(1024 ** 3 - 1)).toBe('1024.0 MB');
   });
 });
 

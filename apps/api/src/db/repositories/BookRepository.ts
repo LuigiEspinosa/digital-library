@@ -303,6 +303,26 @@ export class BookRepository {
     return row?.position ?? null;
   }
 
+  /**
+   * The requesting user's stored position AND when they last touched it.
+   * Separate from getProgress() rather than widening it: getProgress' `string | null`
+   * return is consumed by the reader route's loader, and widening it there is the
+   * mistake C.2 made with `Library`. This method has zero existing call sites.
+   */
+  getProgressDetail(
+    userId: string,
+    bookId: string,
+  ): { position: string; updated_at: string | null } | null {
+    const row = this.db
+      .prepare(
+        'SELECT position, updated_at FROM reading_progress WHERE user_id = ? AND book_id = ?',
+      )
+      .get(userId, bookId) as
+      | { position: string; updated_at: string | null }
+      | undefined;
+    return row ?? null;
+  }
+
   setProgress(userId: string, bookId: string, position: string): void {
     this.db
       .prepare(
