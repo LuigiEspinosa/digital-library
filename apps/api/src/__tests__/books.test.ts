@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import type { FastifyInstance } from 'fastify';
@@ -467,5 +467,26 @@ describe('Book routes', () => {
       headers: { cookie: userCookie },
     });
     expect(res.statusCode).toBe(403);
+  });
+
+  // ---- Static covers (@fastify/static) ----
+
+  test('GET /files/covers serves a cover and refuses an encoded path out of the covers root', async () => {
+    await writeFile(path.join(tmpCovers, 'cover.jpg'), 'cover bytes');
+    // tmpBooks sits next to tmpCovers in the OS temp dir, so this is a real file one step outside the root.
+    await writeFile(path.join(tmpBooks, 'outside.txt'), 'outside the covers root');
+
+    const cover = await app.inject({ method: 'GET', url: '/files/covers/cover.jpg' });
+    expect(cover.statusCode).toBe(200);
+    expect(cover.body).toBe('cover bytes');
+
+    for (const sep of ['%2f', '%5c']) {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/files/covers/..${sep}${path.basename(tmpBooks)}${sep}outside.txt`,
+      });
+      expect([403, 404]).toContain(res.statusCode);
+      expect(res.body).not.toContain('outside the covers root');
+    }
   });
 });
