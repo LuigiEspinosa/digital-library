@@ -10,3 +10,8 @@ onlyBuiltDependencies:
   - esbuild
   - sharp
   - svelte-preprocess
+
+# epubjs 0.3.93 (its latest release) still asks for @xmldom/xmldom ^0.7.5, and the 0.7 line has no fix
+# for the 2026 xmldom advisories. Remove this once epubjs declares a patched xmldom itself.
+overrides:
+  epubjs>@xmldom/xmldom: ^0.8.15
