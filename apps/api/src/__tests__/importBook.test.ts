@@ -3,7 +3,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import sharp from 'sharp';
 import { createDb } from '../db/connection.js';
+import { demoPdf } from '../demo-fixture.js';
 import { runMigrations } from '../db/migration.js';
 import { detectFormat, importBook } from '../services/importBook.js';
 
@@ -150,4 +152,19 @@ describe('importBook', () => {
     // V8 and sharps/unzipper allocation noise.
     expect(growthMb).toBeLessThan(50);
   }, 60_000);
+
+  // The whole cover chain: pdfjs renders page 1 through canvas, sharp turns it into the thumbnail.
+  test('a real PDF gets a 300x450 JPEG cover', async () => {
+    const src = path.join(tmpSource, 'real.pdf');
+    await writeFile(src, demoPdf('Cover probe', ['A line of text on page one.']));
+
+    const result = await importBook(db, libraryId, src, 'real.pdf');
+
+    expect(result.book.cover_path).toMatch(/\.jpg$/);
+    expect(path.dirname(result.book.cover_path!)).toBe(tmpCovers);
+    const cover = await sharp(result.book.cover_path!).metadata();
+    expect(cover.format).toBe('jpeg');
+    expect(cover.width).toBe(300);
+    expect(cover.height).toBe(450);
+  }, 30_000);
 });
