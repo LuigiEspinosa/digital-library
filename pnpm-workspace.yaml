@@ -15,3 +15,8 @@ onlyBuiltDependencies:
 # for the 2026 xmldom advisories. Remove this once epubjs declares a patched xmldom itself.
 overrides:
   epubjs>@xmldom/xmldom: ^0.8.15
+  # Every semver below 7.8.6 carries the range-parsing ReDoS (GHSA-rfgr-cjwv-66j6). 7.7.4 reaches the
+  # production closure through `fastify`, `node-abi` and `make-dir`, all of which declare a `^7` range
+  # that already permits the fix, so this only pins the floor. Drop it once they resolve 7.8.6 on their
+  # own. Scoped to the 7 line: the advisory fixes each major separately.
+  semver@7: 7.8.6
